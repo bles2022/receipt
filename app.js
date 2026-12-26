@@ -15,7 +15,7 @@
   const ODO = '계기판';
   const MAX_SIDE = 2000, JPEG_Q = 0.85;
   const $ = (id) => document.getElementById(id);
-  const LS = { email: 'pw_email', folders: 'pw_folders', sent: 'pw_sent', consented: 'pw_consented' };
+  const LS = { email: 'pw_email', folders: 'pw_folders', sent: 'pw_sent', consented: 'pw_consented', pc: 'pw_pc', pcOk: 'pw_pcok' };
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 
@@ -130,8 +130,9 @@
   }
   function renderWhere() {
     const email = lsGet(LS.email, '');
-    $('where').textContent = '저장 위치: ' + (email ? email + ' 의 ' : '') + '구글 드라이브 › 내 드라이브 › ' + CFG.folderName +
-      '. PC의 구글 드라이브도 같은 계정이어야 수신함에 들어옵니다.';
+    const pc = lsGet(LS.pc, '');
+    $('where').textContent = '저장 위치: ' + (email ? email + ' 의 ' : '') + '구글 드라이브 › 내 드라이브 › ' + CFG.folderName + '. ' +
+      (pc ? 'PC 정산 프로그램은 ' + pc + ' 계정입니다. 같은 계정으로 보내야 PC에 들어갑니다.' : 'PC 정산 프로그램도 같은 구글 계정으로 연결해야 수신함에 들어옵니다.');
     const a = $('acct');
     a.textContent = email || '구글 연결';
     a.dataset.on = email && st.token ? '1' : '0';
@@ -183,7 +184,7 @@
     let res, rej; const p = new Promise((a, b) => { res = a; rej = b; });
     pending = { p, res, rej };
     const opt = { prompt: selectAccount ? 'select_account' : (lsGet(LS.consented, false) ? '' : 'consent') };
-    const hint = lsGet(LS.email, '');
+    const hint = lsGet(LS.email, '') || lsGet(LS.pc, '');   // 늘 쓰던 계정, 처음이면 PC 계정
     if (hint && !selectAccount) opt.login_hint = hint;   // 늘 쓰던 계정으로
     tokenClient.requestAccessToken(opt);
     return p;
@@ -196,6 +197,15 @@
     try { const j = await call('GET', '/oauth2/v3/userinfo'); e = String((j && j.email) || '').slice(0, 120); }
     catch (er) { if (er.offline || er.status === 401) throw er; }
     if (!e) throw new Error('어느 구글 계정인지 확인하지 못해 보내지 않았습니다. 잠시 뒤 다시 누르세요.');
+    // QR 로 연 경우: PC 정산 프로그램 계정과 다르면 먼저 묻는다 (예라고 한 계정은 다시 묻지 않음)
+    const pc = lsGet(LS.pc, '');
+    if (pc && e !== pc && lsGet(LS.pcOk, '') !== e) {
+      if (!window.confirm('PC는 ' + pc + ' 계정입니다.\n지금 연결된 계정: ' + e + '\n\n같은 계정이어야 PC 수신함에 들어갑니다. 그래도 ' + e + ' 의 드라이브로 보낼까요?')) {
+        st.token = ''; st.who = '';
+        throw new Error('보내기를 멈췄습니다. PC와 같은 계정(' + pc + ')으로 다시 연결하세요. 영수증은 이 폰에 남아 있습니다.');
+      }
+      lsSet(LS.pcOk, e);
+    }
     const old = lsGet(LS.email, '');
     if (old && e !== old) {
       let n = 0; try { n = (await qAll()).length; } catch (er) {}
@@ -382,9 +392,21 @@
   };
   window.addEventListener('online', () => { if (tokenOk()) flush(); else refreshQueue(); });
 
+  // QR 주소의 #pc=이메일: PC 정산 프로그램 계정을 기억하고 주소에서 지운다
+  function readPcHint() {
+    const m = /(?:^#|&)pc=([^&]+)/.exec(location.hash || '');
+    if (!m) return;
+    let e = ''; try { e = decodeURIComponent(m[1]).trim().slice(0, 120); } catch (er) {}
+    if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) { if (e !== lsGet(LS.pc, '')) { lsSet(LS.pc, e); lsSet(LS.pcOk, ''); } }
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (er) {}
+    renderWhere();
+  }
+  window.addEventListener('hashchange', readPcHint);
+
   // ---------------- 시작 ----------------
   $('no-cfg').hidden = !!CFG.clientId;
   $('date').value = today(); $('odo-date').value = today();
+  readPcHint();
   renderCats(); renderShots(); refreshSend(); renderSent(); renderWhere(); refreshQueue();
   if (CFG.clientId) loadGis().then(initClient).catch((e) => say('bad', e.message));
 })();
