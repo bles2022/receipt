@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; connect-src 'self' https://www.googleapis.com; frame-src https://accounts.google.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#312e81">
+<title>출장 영수증 보내기</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+  :root {
+    --ink: #1e293b; --sub: #64748b; --line: #e2e8f0; --bg: #eef1f6; --card: #fff;
+    --brand: #312e81; --accent: #4f46e5; --accent-soft: #eef2ff; --ok: #047857; --warn: #b45309; --bad: #be123c;
+    --r: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+    color: var(--ink); background: var(--bg); font-size: 16px; line-height: 1.45; -webkit-text-size-adjust: 100%;
+    padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid #818cf8; outline-offset: 2px; }
+  .wrap { max-width: 520px; margin: 0 auto; padding: 0 14px; }
+
+  header { background: var(--brand); color: #fff; padding: calc(14px + env(safe-area-inset-top)) 0 18px; }
+  header .wrap { display: flex; align-items: center; gap: 10px; }
+  header h1 { flex: 1; margin: 0; font-size: 19px; letter-spacing: -0.02em; }
+  .acct { border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.1); color: #fff; border-radius: 999px;
+    padding: 6px 12px; font-size: 13px; max-width: 58vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acct[data-on="1"]::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #34d399; margin-right: 6px; vertical-align: 1px; }
+
+  .banner { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; font-size: 14px; }
+  .banner.warn { background: #fffbeb; border: 1px solid #fcd34d; color: #78350f; }
+  .banner.info { background: var(--accent-soft); border: 1px solid #c7d2fe; color: #3730a3; }
+  .banner button { margin-top: 8px; border: 0; background: var(--accent); color: #fff; border-radius: 8px; padding: 8px 12px; font-weight: 700; }
+  .banner[hidden] { display: none; }
+
+  section.card { background: var(--card); border-radius: var(--r); margin-top: 12px; padding: 14px; box-shadow: 0 1px 0 rgba(15,23,42,.04); border: 1px solid #e6e9f0; }
+  .card h2 { margin: 0 0 10px; font-size: 15px; display: flex; align-items: baseline; gap: 6px; }
+  .card h2 small { font-weight: 400; color: var(--sub); font-size: 13px; }
+
+  /* 사진: 영수증 한 장이 화면의 주인공 */
+  .shots { display: grid; gap: 10px; }
+  .shots.two { grid-template-columns: 1fr 1fr; }
+  .shot { position: relative; border: 2px dashed #c7cfdd; border-radius: 12px; background: #f8fafc; min-height: 190px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--sub); text-align: center; overflow: hidden; }
+  .shots.two .shot { min-height: 150px; }
+  .shot .lbl { font-size: 13px; font-weight: 700; color: var(--ink); }
+  .shot .acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; padding: 0 8px; }
+  .shot .acts label { display: inline-flex; align-items: center; gap: 6px; border-radius: 10px; padding: 10px 14px; font-weight: 700; font-size: 15px; }
+  .shot .acts label.cam { background: var(--accent); color: #fff; }
+  .shot .acts label.alb { background: #fff; border: 1px solid var(--line); color: var(--ink); font-size: 14px; padding: 9px 12px; }
+  .shot input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  .shot.has { border-style: solid; border-color: #a5b4fc; background: #fff; }
+  .shot img { display: block; width: 100%; max-height: 360px; object-fit: contain; background: #f1f5f9; }
+  .shots.two .shot img { max-height: 200px; }
+  .shot .x { position: absolute; top: 6px; right: 6px; border: 0; border-radius: 999px; width: 34px; height: 34px; background: rgba(15,23,42,.72); color: #fff; font-size: 18px; line-height: 34px; }
+  .shot .tag { position: absolute; left: 6px; top: 6px; background: rgba(15,23,42,.72); color: #fff; font-size: 12px; border-radius: 6px; padding: 2px 6px; }
+
+  .cats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .cats button { border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 13px 4px; font-weight: 700; font-size: 15px; }
+  .cats button[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: #fff; }
+
+  .fields { display: grid; gap: 10px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  label.f { display: grid; gap: 4px; font-size: 13px; color: var(--sub); font-weight: 600; }
+  label.f input { border: 1px solid #cbd5e1; border-radius: 10px; padding: 11px 12px; font-size: 16px; background: #fff; color: var(--ink); width: 100%; min-width: 0; }
+  label.f input.amt { text-align: right; font-weight: 800; font-size: 18px; }
+  .hint { font-size: 12px; color: var(--sub); margin: 2px 0 0; }
+  [hidden] { display: none !important; }
+
+  .sendbar { position: fixed; left: 0; right: 0; bottom: 0; background: rgba(238,241,246,.96); backdrop-filter: blur(6px);
+    border-top: 1px solid #dde2ea; padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); }
+  .sendbar .wrap { display: grid; gap: 4px; }
+  #send { width: 100%; border: 0; border-radius: 12px; background: var(--accent); color: #fff; font-weight: 800; font-size: 17px; padding: 15px; }
+  #send:disabled { background: #a5b4fc; }
+  #send-why { font-size: 12px; color: var(--sub); text-align: center; min-height: 16px; }
+
+  #status { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(98px + env(safe-area-inset-bottom)); width: min(92vw, 480px);
+    border-radius: 12px; padding: 12px 14px; font-size: 14px; font-weight: 600; box-shadow: 0 8px 24px rgba(15,23,42,.18); }
+  #status.ok { background: #ecfdf5; color: var(--ok); border: 1px solid #a7f3d0; }
+  #status.bad { background: #fff1f2; color: var(--bad); border: 1px solid #fecdd3; }
+  #status.busy { background: #fff; color: var(--accent); border: 1px solid #c7d2fe; }
+
+  .sent { list-style: none; margin: 0; padding: 0; }
+  .sent li { display: flex; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid #f1f5f9; font-size: 14px; }
+  .sent li:first-child { border-top: 0; }
+  .sent .c { font-weight: 800; min-width: 44px; }
+  .sent .d { flex: 1; min-width: 0; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sent .s { font-size: 12px; font-weight: 700; border-radius: 6px; padding: 2px 6px; white-space: nowrap; }
+  .sent .s.ok { color: var(--ok); background: #ecfdf5; }
+  .sent .s.wait { color: var(--warn); background: #fffbeb; }
+  .empty { color: var(--sub); font-size: 14px; margin: 0; }
+  .where { font-size: 12px; color: var(--sub); margin: 14px 2px 0; word-break: keep-all; }
+  footer { text-align: center; font-size: 12px; color: var(--sub); margin: 16px 0 8px; }
+  footer a { color: var(--sub); }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>출장 영수증 보내기</h1>
+    <button type="button" class="acct" id="acct" data-on="0">구글 연결</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="banner warn" id="no-cfg" hidden>관리자 설정 전입니다. config.js 의 clientId 를 넣어야 보낼 수 있습니다.</div>
+  <div class="banner info" id="queue-bn" hidden><span id="queue-txt"></span><br><button type="button" id="queue-go">지금 보내기</button></div>
+
+  <section class="card" aria-labelledby="h-photo">
+    <h2 id="h-photo">사진</h2>
+    <div class="shots" id="shots"></div>
+  </section>
+
+  <section class="card" aria-labelledby="h-cat">
+    <h2 id="h-cat">비목</h2>
+    <div class="cats" id="cats" role="group" aria-labelledby="h-cat"></div>
+  </section>
+
+  <section class="card" aria-labelledby="h-info">
+    <h2 id="h-info">내용 <small>비워 두면 PC에서 AI가 읽습니다</small></h2>
+    <div class="fields" id="f-receipt">
+      <div class="row2">
+        <label class="f">금액(원)<input id="amt" class="amt" inputmode="numeric" autocomplete="off" placeholder="0"></label>
+        <label class="f">날짜<input id="date" type="date"></label>
+      </div>
+      <label class="f">내용·사용처<input id="memo" maxlength="80" autocomplete="off" placeholder="예: 점심 식대, 김밥나라"></label>
+    </div>
+    <div class="fields" id="f-odo" hidden>
+      <div class="row2">
+        <label class="f">출발 전 km<input id="odo-s" class="amt" inputmode="numeric" autocomplete="off"></label>
+        <label class="f">도착 후 km<input id="odo-e" class="amt" inputmode="numeric" autocomplete="off"></label>
+      </div>
+      <div class="row2">
+        <label class="f">차량명<input id="car" maxlength="40" autocomplete="off" placeholder="예: 봉고"></label>
+        <label class="f">날짜<input id="odo-date" type="date"></label>
+      </div>
+      <p class="hint">출발 전·도착 후 사진은 한 번에 보내도 되고, 따로따로 보내도 됩니다(아침에 출발 전, 저녁에 도착 후).</p>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-sent">
+    <h2 id="h-sent">보낸 기록 <small>이 폰에서 보낸 최근 20건</small></h2>
+    <ul class="sent" id="sent"></ul>
+    <p class="empty" id="sent-empty">아직 보낸 영수증이 없습니다.</p>
+  </section>
+
+  <p class="where" id="where"></p>
+  <footer><a href="guide.html">사용 방법</a> · <a href="privacy.html">개인정보 처리방침</a></footer>
+</main>
+
+<div class="sendbar">
+  <div class="wrap">
+    <button type="button" id="send" disabled>드라이브로 보내기</button>
+    <div id="send-why" aria-live="polite"></div>
+  </div>
+</div>
+<div id="status" role="status" aria-live="polite" hidden></div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
