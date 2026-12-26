@@ -59,7 +59,7 @@
       l.append(document.createTextNode(text), inp);
       return l;
     };
-    acts.append(mk('cam', '📷 찍기', true), mk('alb', '앨범에서', false));
+    acts.append(mk('cam', '찍기', true), mk('alb', '앨범에서 고르기', false));
     cell.append(lbl, acts);
     return cell;
   }
@@ -93,10 +93,29 @@
   }
 
   // ---------------- 화면: 비목·내용 ----------------
+  // 비목 아이콘(글자 없는 선 그림). 버튼 글자는 비목 이름 그대로 둔다.
+  const ICONS = {
+    '식대': 'M4 11h16a8 8 0 0 1-16 0zM8 4v4M12 3v5M16 4v4',
+    '숙박': 'M3 19V6M3 14h18v5M21 14a3 3 0 0 0-3-3h-7v3M7 12a1.5 1.5 0 1 0 0-.01',
+    '교통': 'M5 16V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10zM5 11h14M8 19v-3M16 19v-3M8.5 13.5h.01M15.5 13.5h.01',
+    '통행료': 'M5 20V5M3 5h4M7 9h14l-2 3H7M5 20h4',
+    '주유': 'M4 20V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v15M3 20h12M6 8h6M14 9l3 1v7a1.5 1.5 0 0 0 3 0V8l-3-3',
+    '민원': 'M9 3h6v3H9zM7 4H5v17h14V4h-2M9 11h6M9 15h4',
+    '재료': 'M3 8l9-4 9 4-9 4zM3 8v8l9 4 9-4V8M12 12v8',
+    '기타': 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12h.01M12 12h.01M16 12h.01',
+    '계기판': 'M4 16a8 8 0 1 1 16 0M12 16l4-5M8 20h8'
+  };
+  function icon(c) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('class', 'ic'); svg.setAttribute('aria-hidden', 'true');
+    const p = document.createElementNS(NS, 'path'); p.setAttribute('d', ICONS[c] || ICONS['기타']); svg.appendChild(p);
+    return svg;
+  }
   function renderCats() {
     const box = $('cats'); box.textContent = '';
     CATS.forEach(c => {
-      const b = document.createElement('button'); b.type = 'button'; b.textContent = c; b.dataset.cat = c;
+      const b = document.createElement('button'); b.type = 'button'; b.dataset.cat = c;
+      b.append(icon(c), document.createTextNode(c));
       b.setAttribute('aria-pressed', String(st.cat === c));
       b.onclick = () => setCat(st.cat === c ? '' : c);
       box.appendChild(b);
@@ -106,16 +125,20 @@
     const wasOdo = st.cat === ODO, isOdo = c === ODO;
     st.cat = c;
     if (wasOdo && !isOdo && st.shots[1]) { if (!st.shots[0]) st.shots[0] = st.shots[1]; else URL.revokeObjectURL(st.shots[1].url); st.shots[1] = null; }
-    $('f-receipt').hidden = isOdo; $('f-odo').hidden = !isOdo;
+    $('f-receipt').hidden = isOdo; $('f-odo').hidden = !isOdo; $('more').hidden = isOdo; $('f-date').hidden = isOdo;
     renderCats(); renderShots(); refreshSend(); renderWhere();
   }
-  $('amt').addEventListener('input', (e) => { const d = digits(e.target.value).slice(0, 9); e.target.value = d ? won(d) : ''; });
+  $('amt').addEventListener('input', (e) => { const d = digits(e.target.value).slice(0, 9); e.target.value = d ? won(d) : ''; refreshMore(); });
+  // 접힌 칸에 적은 것이 있으면 제목에 "적음" 표시 (모르고 보내지 않게)
+  function refreshMore() { $('more-filled').textContent = ($('amt').value || $('memo').value.trim()) ? '적음' : ''; }
+  $('memo').addEventListener('input', refreshMore);
   ['odo-s', 'odo-e'].forEach(id => $(id).addEventListener('input', (e) => { e.target.value = digits(e.target.value).slice(0, 7); }));
   function resetForm() {
     st.shots.forEach(s => s && URL.revokeObjectURL(s.url));
     st.shots = [null, null];
     ['amt', 'memo', 'odo-s', 'odo-e'].forEach(id => { $(id).value = ''; });
     $('date').value = today(); $('odo-date').value = today();
+    $('more').open = false; refreshMore();
     setCat('');
   }
   function refreshSend() {
@@ -125,6 +148,8 @@
     else if (!hasPhoto && !st.cat) why = '사진을 찍고 비목을 고르세요.';
     else if (!hasPhoto) why = '사진을 찍으세요.';
     else if (!st.cat) why = '비목을 고르세요.';
+    $('send-steps').querySelector('[data-step=photo]').dataset.done = hasPhoto ? '1' : '';
+    $('send-steps').querySelector('[data-step=cat]').dataset.done = st.cat ? '1' : '';
     $('send').disabled = !!why || st.busy;
     $('send-why').textContent = why;
   }
@@ -143,8 +168,8 @@
     const s = $('status');
     clearTimeout(toastTimer);
     if (!msg) { s.hidden = true; return; }
-    s.className = kind; s.textContent = msg; s.hidden = false;
-    if (kind === 'ok') toastTimer = setTimeout(() => { s.hidden = true; }, 3500);
+    s.className = kind === 'sent' ? 'ok stamp' : kind; s.textContent = msg; s.hidden = false;
+    if (kind === 'ok' || kind === 'sent') toastTimer = setTimeout(() => { s.hidden = true; }, 3500);
   }
 
   // ---------------- 구글 로그인 (토큰만, 서버 없음) ----------------
@@ -356,7 +381,7 @@
         }
         await qDel(it.id);
         addSent(it, true);
-        say('ok', it.cat + ' ' + it.label + ' — 드라이브에 저장했습니다.');
+        say('sent', '보냄 ✓  ' + it.cat + ' ' + it.label + ' — 드라이브에 저장했습니다.');
       }
     } catch (e) {
       say('bad', e.message || String(e));
