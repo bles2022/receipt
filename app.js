@@ -20,7 +20,7 @@
   const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 
   // ---------------- 상태 ----------------
-  const st = { cat: '', shots: [null, null], token: '', tokenExp: 0, busy: false };
+  const st = { cat: '', shots: [null, null], token: '', tokenExp: 0, busy: false, who: '' };
   const pad = (n) => String(n).padStart(2, '0');
   const today = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
   const stamp = (d) => d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '_' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
@@ -163,7 +163,7 @@
       callback: (r) => {
         const p = pending; pending = null;
         if (!r || r.error || !r.access_token) { if (p) p.rej(new Error('구글 연결을 하지 못했습니다' + (r && r.error ? ' (' + r.error + ')' : ''))); return; }
-        st.token = r.access_token; st.tokenExp = Date.now() + (Number(r.expires_in) || 3600) * 1000;
+        st.token = r.access_token; st.who = ''; st.tokenExp = Date.now() + (Number(r.expires_in) || 3600) * 1000;
         lsSet(LS.consented, true);
         if (p) p.res(st.token);
       },
@@ -182,17 +182,31 @@
     if (pending) return pending.p;
     let res, rej; const p = new Promise((a, b) => { res = a; rej = b; });
     pending = { p, res, rej };
-    tokenClient.requestAccessToken({ prompt: selectAccount ? 'select_account' : (lsGet(LS.consented, false) ? '' : 'consent') });
+    const opt = { prompt: selectAccount ? 'select_account' : (lsGet(LS.consented, false) ? '' : 'consent') };
+    const hint = lsGet(LS.email, '');
+    if (hint && !selectAccount) opt.login_hint = hint;   // 늘 쓰던 계정으로
+    tokenClient.requestAccessToken(opt);
     return p;
   }
-  async function loadEmail() {
-    try {
-      const j = await call('GET', '/oauth2/v3/userinfo');
-      const e = String((j && j.email) || '').slice(0, 120);
-      const old = lsGet(LS.email, '');
-      if (e && e !== old) { lsSet(LS.email, e); lsSet(LS.folders, {}); }
-    } catch (e) {}
-    renderWhere();
+  // 새로 받은 연결이 어느 계정인지 올리기 전에 꼭 확인한다 (확인 못 하면 보내지 않음).
+  // 늘 쓰던 계정과 다르고 보낼 영수증이 남아 있으면 먼저 묻는다.
+  async function verifyAccount() {
+    if (st.who && st.who === lsGet(LS.email, '')) return st.who;
+    let e = '';
+    try { const j = await call('GET', '/oauth2/v3/userinfo'); e = String((j && j.email) || '').slice(0, 120); }
+    catch (er) { if (er.offline || er.status === 401) throw er; }
+    if (!e) throw new Error('어느 구글 계정인지 확인하지 못해 보내지 않았습니다. 잠시 뒤 다시 누르세요.');
+    const old = lsGet(LS.email, '');
+    if (old && e !== old) {
+      let n = 0; try { n = (await qAll()).length; } catch (er) {}
+      if (n && !window.confirm('연결된 계정이 바뀌었습니다.\n이전: ' + old + '\n지금: ' + e + '\n\n남은 영수증 ' + n + '건을 지금 계정(' + e + ')의 드라이브로 보낼까요?')) {
+        st.token = ''; st.who = '';
+        throw new Error('보내기를 멈췄습니다. 오른쪽 위 계정 단추로 원래 계정에 다시 연결하세요.');
+      }
+    }
+    if (e !== old) { lsSet(LS.email, e); lsSet(LS.folders, {}); }
+    st.who = e; renderWhere();
+    return e;
   }
 
   // ---------------- 구글 드라이브 ----------------
@@ -318,7 +332,7 @@
       const items = (await qAll()).sort((a, b) => a.t - b.t);
       for (const it of items) {
         say('busy', it.cat + ' 보내는 중…');
-        if (!lsGet(LS.email, '')) await loadEmail();
+        await verifyAccount();
         let parent = await rootFolder(false);
         let refound = false;
         while (it.done < it.files.length) {
@@ -363,7 +377,7 @@
     try { const tok = ensureToken(false); tok.catch(() => {}); await tok; await flush(); } catch (e) { say('bad', e.message || String(e)); }
   };
   $('acct').onclick = async () => {
-    try { const t = ensureToken(!!lsGet(LS.email, '') && tokenOk()); await t; await loadEmail(); say('ok', '구글 드라이브에 연결했습니다.'); }
+    try { const t = ensureToken(!!lsGet(LS.email, '') && tokenOk()); await t; await verifyAccount(); say('ok', '구글 드라이브에 연결했습니다.'); }
     catch (e) { say('bad', e.message || String(e)); }
   };
   window.addEventListener('online', () => { if (tokenOk()) flush(); else refreshQueue(); });
