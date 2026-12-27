@@ -15,7 +15,7 @@
   const ODO = '계기판';
   const MAX_SIDE = 2000, JPEG_Q = 0.85;
   const $ = (id) => document.getElementById(id);
-  const LS = { email: 'pw_email', folders: 'pw_folders', sent: 'pw_sent', consented: 'pw_consented', pc: 'pw_pc', pcOk: 'pw_pcok' };
+  const LS = { email: 'pw_email', folders: 'pw_folders', sent: 'pw_sent', consented: 'pw_consented', pc: 'pw_pc', pcOk: 'pw_pcok', trip: 'pw_trip', past: 'pw_trips_past', sites: 'pw_sites', inst: 'pw_inst' };
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 
@@ -152,6 +152,7 @@
     $('send-steps').querySelector('[data-step=cat]').dataset.done = st.cat ? '1' : '';
     $('send').disabled = !!why || st.busy;
     $('send-why').textContent = why;
+    const w = receiptTrip(); $('send').textContent = w ? '③ ' + w.site + (st.cat === ODO ? ' 계기판' : ' 영수증') + ' 보내기' : '③ 드라이브로 보내기';
   }
   function renderWhere() {
     const email = lsGet(LS.email, '');
@@ -162,6 +163,155 @@
     a.textContent = email || '구글 연결';
     a.dataset.on = email && st.token ? '1' : '0';
   }
+
+  // ---------------- 출장 (v4.85) ----------------
+  // 폰은 시작일·종료일과 "현장을 바꾼 날"만 적는다. 나머지(과업명·지역·숙박·금액)는 PC가 채운다.
+  // 바뀔 때마다 TRIP_<번호>_<차례>.json 을 새로 보내고 PC는 차례가 가장 큰 것만 쓴다.
+  const cleanSite = (v) => String(v || '').replace(/[<>"'`\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 20);
+  const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
+  const dayOf = (s) => Number(s.slice(5, 7)) + '월 ' + Number(s.slice(8, 10)) + '일';
+  const dayText = (s) => isDay(s) ? dayOf(s) + (s === today() ? ' (오늘)' : '') : '';
+  const nextDay = (s) => new Date(Date.parse(s + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10);
+  const curTrip = () => lsGet(LS.trip, null);
+  const siteOn = (t, d) => { let v = ''; Object.keys(t.marks).sort().forEach(k => { if (k <= d) v = t.marks[k]; }); return v; };
+  // 지금 적는 영수증이 어느 출장·현장 것인지 (날짜로)
+  function receiptTrip() {
+    const d = $(st.cat === ODO ? 'odo-date' : 'date').value; if (!isDay(d)) return null;
+    const t = [curTrip()].concat(lsGet(LS.past, [])).find(x => x && d >= x.start && d <= (x.end || today()));
+    return t ? { id: t.id, site: siteOn(t, d) } : null;
+  }
+  function tripItem(t) {
+    const now = Date.now(), name = 'TRIP_' + t.id + '_' + t.rev;
+    const body = { v: 1, kind: 'trip', id: t.id, rev: t.rev, start: t.start, end: t.end || '', last: t.last, marks: t.marks, wrong: t.wrong || {} };
+    return { id: name, cat: '출장', t: now, done: 0, label: t.end ? dayOf(t.start) + '~' + dayOf(t.end) + ' 종료' : siteOn(t, today()),
+      files: [{ name: name + '.json', blob: new Blob([JSON.stringify(body)], { type: 'application/json' }), mime: 'application/json', mtime: now }] };
+  }
+  // 바뀐 출장을 폰에 먼저 적고 보낼 목록에 넣는다
+  async function saveTrip(t) {
+    t.rev++; if (!t.end && today() > t.last) t.last = today();
+    if (t.end) { lsSet(LS.past, [t].concat(lsGet(LS.past, []).filter(x => x.id !== t.id)).slice(0, 6)); lsSet(LS.trip, null); }
+    else lsSet(LS.trip, t);
+    renderTrip(); refreshSend();
+    await qPut(tripItem(t));
+  }
+  // 단추를 누른 그 순간에 연결 창을 열고, 저장한 뒤 보낸다
+  async function pushTrip(t) {
+    const tok = ensureToken(false); tok.catch(() => {});
+    try { const saved = saveTrip(t); closeScreen(); await saved; await tok; await flush(); }
+    catch (e) { say('bad', (e.message || String(e)) + ' 적은 내용은 이 폰에 남아 있습니다.'); refreshQueue(); }
+  }
+  const rememberSite = (s) => lsSet(LS.sites, [s].concat(lsGet(LS.sites, []).filter(x => x !== s)).slice(0, 8));
+  const sameSite = (v) => { const k = (x) => x.replace(/\s/g, ''); return lsGet(LS.sites, []).find(x => k(x) === k(v)) || v; };   // 띄어쓰기만 다른 이름은 같은 현장
+  function renderTrip() {
+    const t = curTrip();
+    $('trip-bar').dataset.on = t ? '1' : '0';
+    $('trip-k').textContent = t ? '오늘 현장' : '';
+    $('trip-v').textContent = t ? siteOn(t, today()) : '출장 가는 날 눌러 주세요';
+    $('trip-go').textContent = t ? '바꾸기' : '출장 시작';
+    renderInst();
+  }
+  // ---------------- 앱 설치 ----------------
+  // 갤럭시(크롬)는 설치 창을 바로 띄우고, 아이폰은 그 기능이 없어 방법을 보여 준다.
+  // 아이폰은 설치한 앱의 저장 공간이 사파리와 따로라서, 출장 중이거나 못 보낸 것이 있을 때는 권하지 않는다.
+  const UA = navigator.userAgent, IOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+  const PHONE = /KAKAOTALK|NAVER\(|Instagram|FBAN|FBAV|Line\/|; wv\)/i.test(UA) ? 'inapp' : IOS ? 'ios' : /Android/.test(UA) ? 'android' : '';
+  const isApp = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  let installEv = null, waiting = 0;
+  function renderInst() {
+    $('inst').hidden = !PHONE || isApp() || !!lsGet(LS.inst, '') || (IOS && (!!curTrip() || waiting > 0));
+    $('inst-now').hidden = !installEv;
+  }
+  const installed = (how) => { lsSet(LS.inst, how); if (screen === 'scr-inst') closeScreen(); renderInst(); };
+  async function askInstall() {
+    const ev = installEv; installEv = null;
+    try { await ev.prompt(); const r = await ev.userChoice; if (r && r.outcome === 'accepted') installed('app'); } catch (e) {}
+    renderInst();
+  }
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEv = e; if (lsGet(LS.inst, '') === 'app') lsSet(LS.inst, ''); renderInst(); });   // 지웠다가 다시 온 폰
+  window.addEventListener('appinstalled', () => installed('app'));
+  $('inst-go').onclick = () => {
+    if (installEv) return askInstall();
+    document.querySelectorAll('#scr-inst .steps').forEach(x => { x.hidden = x.dataset.for !== PHONE; }); openScreen('scr-inst');
+  };
+  $('inst-now').onclick = askInstall;
+  $('inst-done').onclick = () => installed('hide');
+  let screen = '';
+  function openScreen(id) { if (!running) say('', ''); screen = id; $(id).hidden = false; $(id).scrollTop = 0; try { history.pushState({ s: id }, ''); } catch (e) {} }
+  function hideScreen() { if (!screen) return; $(screen).hidden = true; screen = ''; $('trip-go').focus(); }
+  function closeScreen() { if (!screen) return; hideScreen(); try { if (history.state && history.state.s) history.back(); } catch (e) {} }
+  window.addEventListener('popstate', hideScreen);
+  document.querySelectorAll('[data-back]').forEach(b => { b.onclick = closeScreen; });
+  $('trip-go').onclick = () => (curTrip() ? openChange() : openStart());
+
+  function openStart() {
+    $('ts-site').value = ''; $('ts-date').value = today(); $('ts-date').max = today(); $('ts-dtext').textContent = dayText(today()); $('ts-why').textContent = '';
+    const box = $('ts-chips'), list = lsGet(LS.sites, []); box.textContent = ''; $('ts-recent').hidden = !list.length;
+    list.forEach(s => { const b = document.createElement('button'); b.type = 'button'; b.textContent = s; b.onclick = () => { $('ts-site').value = s; $('ts-why').textContent = ''; }; box.appendChild(b); });
+    // 종료를 잘못 눌렀을 때
+    const p = lsGet(LS.past, [])[0], ok = p && Date.parse(today()) - Date.parse(p.end) <= 3 * 864e5;
+    $('ts-again').hidden = !ok; if (ok) $('ts-again').textContent = dayOf(p.start) + ' ' + siteOn(p, p.end) + ' 출장 이어서 하기';
+    openScreen('scr-start');
+  }
+  $('ts-date').addEventListener('input', () => { $('ts-dtext').textContent = dayText($('ts-date').value); });
+  $('ts-ok').onclick = () => {
+    const site = sameSite(cleanSite($('ts-site').value)), d = $('ts-date').value;
+    if (!site) { $('ts-why').textContent = '현장 이름을 적어 주세요.'; $('ts-site').focus(); return; }
+    if (!isDay(d) || d > today()) { $('ts-why').textContent = '시작일은 오늘이나 지난 날짜로 골라 주세요.'; return; }
+    const hit = lsGet(LS.past, []).find(x => d < x.end && today() >= x.start);
+    if (hit) { $('ts-why').textContent = dayOf(hit.start) + '~' + dayOf(hit.end) + ' 출장과 날짜가 겹칩니다. 시작일을 확인해 주세요.'; return; }
+    rememberSite(site);
+    pushTrip({ id: rand() + rand() + rand(), rev: 0, start: d, end: '', last: today(), marks: { [d]: site }, wrong: {}, sent: {} });
+  };
+  $('ts-again').onclick = () => {
+    const p = lsGet(LS.past, [])[0]; if (!p) return;
+    lsSet(LS.past, lsGet(LS.past, []).filter(x => x.id !== p.id)); p.end = ''; pushTrip(p);
+  };
+
+  let asked = null;
+  function openChange() {
+    const t = curTrip(), td = today(), now = siteOn(t, td), days = {};
+    for (let d = t.start, n = 0; d <= td && n < 60; d = nextDay(d), n++) { const s = siteOn(t, d); (days[s] = days[s] || []).push(d); }
+    const names = [...new Set(Object.keys(days).concat(Object.values(t.marks)))], box = $('tc-list'); box.textContent = '';
+    names.concat(lsGet(LS.sites, []).filter(s => !names.includes(s)).slice(0, 3)).forEach(s => {
+      const b = document.createElement('button'), l = document.createElement('span'), nm = document.createElement('b'); b.type = 'button'; nm.textContent = s; l.appendChild(nm);
+      if (days[s]) { const sm = document.createElement('small'); sm.textContent = days[s].map((d, i) => i && d.slice(0, 7) === days[s][i - 1].slice(0, 7) ? Number(d.slice(8)) + '일' : dayOf(d)).join(', '); l.appendChild(sm); }
+      b.appendChild(l); b.setAttribute('aria-pressed', String(s === now));
+      if (s === now) { const i = document.createElement('i'); i.textContent = '지금 ✓'; b.appendChild(i); }
+      b.onclick = () => setSite(s); box.appendChild(b);
+    });
+    $('tc-addbox').hidden = true; $('tc-new').hidden = false; $('tc-site').value = '';
+    $('tc-main').hidden = false; $('tc-bot').hidden = false; $('tc-ask').hidden = true; asked = null;
+    $('tc-date').value = td; $('tc-date').min = t.start; $('tc-date').max = td; $('tc-dtext').textContent = dayText(td); $('tc-why').textContent = '';
+    openScreen('scr-change');
+  }
+  $('tc-new').onclick = () => { $('tc-new').hidden = true; $('tc-addbox').hidden = false; $('tc-site').focus(); };
+  $('tc-add').onclick = () => { const s = sameSite(cleanSite($('tc-site').value)); if (s) setSite(s); else $('tc-site').focus(); };
+  function setSite(s) {
+    const t = curTrip(), td = today(); if (!t) return;
+    const now = siteOn(t, td);
+    if (s === now) { closeScreen(); return; }
+    // 오늘 이미 영수증을 보냈으면: 옮긴 것인지 잘못 고른 것인지 한 번만 묻는다
+    if (((t.sent || {})[td] || []).includes(now)) {
+      asked = { from: now, to: s };
+      $('tc-asktext').textContent = '오늘 ' + now + ' 영수증을 이미 보냈습니다. 오늘 ' + now + '에도 갔나요?'; $('tm-moved').textContent = '네, ' + now + '에 들렀다 왔어요';
+      $('tc-main').hidden = true; $('tc-bot').hidden = true; $('tc-ask').hidden = false; return;
+    }
+    putSite(t, s);
+  }
+  function putSite(t, s) { t.marks[today()] = s; rememberSite(s); pushTrip(t); }
+  $('tm-moved').onclick = () => { if (asked) putSite(curTrip(), asked.to); };
+  $('tm-wrong').onclick = () => {
+    if (!asked) return;
+    const t = curTrip(), td = today(); t.wrong = t.wrong || {};
+    t.wrong[td] = [...new Set((t.wrong[td] || []).concat(asked.from))].filter(x => x !== asked.to); putSite(t, asked.to);
+  };
+  $('tc-date').addEventListener('input', () => { $('tc-dtext').textContent = dayText($('tc-date').value); });
+  $('tc-end').onclick = () => {
+    const t = curTrip(), d = $('tc-date').value; if (!t) return;
+    if (!isDay(d) || d < t.start || d > today()) { $('tc-why').textContent = '종료일은 시작일부터 오늘 사이로 골라 주세요.'; return; }
+    Object.keys(t.marks).forEach(k => { if (k > d) delete t.marks[k]; });
+    t.end = d; t.last = d; pushTrip(t);
+  };
 
   let toastTimer = 0;
   function say(kind, msg) {
@@ -320,6 +470,7 @@
       const a = digits($('amt').value), memo = $('memo').value.trim().slice(0, 80);
       side = { v: 1, src: 'phone', cat: st.cat, date: $('date').value, amt: a ? Number(a) : 0, desc: memo };
     }
+    const w = receiptTrip(); if (w) { side.trip = w.id; side.site = w.site; }
     let first = true;
     shots.forEach((s, i) => {
       if (!s) return;
@@ -330,7 +481,7 @@
     });
     const label = odo ? [side.odoStart != null ? side.odoStart + 'km' : '', side.odoEnd != null ? '→ ' + side.odoEnd + 'km' : '', side.car || ''].filter(Boolean).join(' ') || '사진 ' + files.filter(f => f.mime === 'image/jpeg').length + '장'
       : [side.amt ? won(side.amt) + '원' : '금액은 PC에서', side.desc].filter(Boolean).join(' · ');
-    return { id: base, cat: st.cat, files, label, t: now.getTime(), done: 0 };
+    return { id: base, cat: st.cat, files, label, t: now.getTime(), done: 0, trip: w ? { id: w.id, site: w.site, date: side.date } : null };
   }
 
   function addSent(item, ok) {
@@ -343,6 +494,7 @@
     const ul = $('sent'); ul.textContent = '';
     const list = lsGet(LS.sent, []);
     $('sent-empty').hidden = list.length > 0;
+    $('sent-clear').hidden = !list.some(x => x.ok);
     list.forEach(x => {
       const li = document.createElement('li');
       const d = new Date(x.t);
@@ -354,8 +506,8 @@
   }
   async function refreshQueue() {
     let n = 0; try { n = (await qAll()).length; } catch (e) {}
-    $('queue-bn').hidden = !n;
-    $('queue-txt').textContent = '아직 드라이브에 못 보낸 영수증 ' + n + '건이 이 폰에 있습니다.';
+    $('queue-bn').hidden = !n; waiting = n; renderInst();
+    $('queue-txt').textContent = '아직 드라이브에 못 보낸 것이 ' + n + '건 이 폰에 있습니다.';
     return n;
   }
 
@@ -364,8 +516,7 @@
   async function flush() {
     if (running) return; running = true;
     try {
-      const items = (await qAll()).sort((a, b) => a.t - b.t);
-      for (const it of items) {
+      for (let it; (it = (await qAll()).sort((a, b) => a.t - b.t)[0]);) {   // 보내는 사이에 더 넣은 것까지
         say('busy', it.cat + ' 보내는 중…');
         await verifyAccount();
         let parent = await rootFolder(false);
@@ -400,6 +551,11 @@
     try {
       await qPut(item);                         // 먼저 폰 안에 저장 (끊겨도 잃지 않음)
       addSent(item, false);
+      const ct = curTrip();
+      if (ct && item.trip && item.trip.id === ct.id) {
+        ct.sent = ct.sent || {}; ct.sent[item.trip.date] = [...new Set((ct.sent[item.trip.date] || []).concat(item.trip.site))];
+        if (today() > ct.last) await saveTrip(ct); else lsSet(LS.trip, ct);   // 바꾸지 않고 하루가 지났으면 그날까지 출장으로 이어 간다
+      }
       resetForm();
       await tok;
       await flush();
@@ -410,6 +566,11 @@
   };
   $('queue-go').onclick = async () => {
     try { const tok = ensureToken(false); tok.catch(() => {}); await tok; await flush(); } catch (e) { say('bad', e.message || String(e)); }
+  };
+  // 폰 화면의 목록만 지운다. 아직 못 보낸 것은 남긴다
+  $('sent-clear').onclick = () => {
+    if (!window.confirm('이 폰의 보낸 기록을 지울까요?\n\n이미 보낸 영수증은 드라이브와 PC에 그대로 있습니다. 아직 못 보낸 것은 지우지 않습니다.')) return;
+    lsSet(LS.sent, lsGet(LS.sent, []).filter(x => !x.ok)); renderSent();
   };
   $('acct').onclick = async () => {
     try { const t = ensureToken(!!lsGet(LS.email, '') && tokenOk()); await t; await verifyAccount(); say('ok', '구글 드라이브에 연결했습니다.'); }
@@ -432,6 +593,15 @@
   $('no-cfg').hidden = !!CFG.clientId;
   $('date').value = today(); $('odo-date').value = today();
   readPcHint();
-  renderCats(); renderShots(); refreshSend(); renderSent(); renderWhere(); refreshQueue();
+  ['date', 'odo-date'].forEach(id => $(id).addEventListener('input', refreshSend));
+  // 밤새 켜 두면 날짜가 어제로 남는다: 손대지 않은 날짜는 오늘로 바꾼다
+  let shownDay = today();
+  function newDay() {
+    const t = today(); if (t !== shownDay) { ['date', 'odo-date'].forEach(id => { if ($(id).value === shownDay) $(id).value = t; }); shownDay = t; }
+    renderTrip(); refreshSend();
+  }
+  window.addEventListener('focus', newDay);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) newDay(); });
+  renderTrip(); renderCats(); renderShots(); refreshSend(); renderSent(); renderWhere(); refreshQueue();
   if (CFG.clientId) loadGis().then(initClient).catch((e) => say('bad', e.message));
 })();
