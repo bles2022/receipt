@@ -7,6 +7,14 @@
 // · 권한은 drive.file (이 앱이 만든 파일·폴더만) + 계정 이메일 표시용 openid email.
 // · 보내기 전에 기기 안(IndexedDB)에 먼저 넣어 두고, 연결이 끊기면 나중에 다시 보낸다.
 (function () {
+  // 폰은 받은 파일을 10분쯤 기억한다. 업데이트 직후 화면(index.html)과 이 파일이 서로 다른 때의 것이면 단추가 안 눌리므로 화면을 새로 받는다.
+  // VER 와 index.html 의 app.js?v= 는 _build/phone_ver.js 가 같은 값으로 적는다. 1분 안에 두 번은 하지 않는다.
+  const VER = '577ce859';
+  const htmlVer = (/[?&]v=([^&]*)/.exec((document.currentScript || {}).src || '') || [])[1];
+  if (htmlVer !== VER) {
+    let last = Date.now(); try { last = Number(sessionStorage.getItem('pw_renew')) || 0; sessionStorage.setItem('pw_renew', String(Date.now())); } catch (e) {}
+    if (Date.now() - last > 60000) { fetch(location.pathname + location.search, { cache: 'reload' }).catch(() => {}).then(() => location.reload()); return; }
+  }
   const CFG = Object.assign({ clientId: '', folderName: '폰영수증' }, window.PHONE_CFG || {});
   const SCOPE = 'https://www.googleapis.com/auth/drive.file openid email';
   const API = 'https://www.googleapis.com';
