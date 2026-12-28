@@ -9,7 +9,7 @@
 (function () {
   // 폰은 받은 파일을 10분쯤 기억한다. 업데이트 직후 화면(index.html)과 이 파일이 서로 다른 때의 것이면 단추가 안 눌리므로 화면을 새로 받는다.
   // VER 와 index.html 의 app.js?v= 는 _build/phone_ver.js 가 같은 값으로 적는다. 1분 안에 두 번은 하지 않는다.
-  const VER = '577ce859';
+  const VER = '21538712';
   const htmlVer = (/[?&]v=([^&]*)/.exec((document.currentScript || {}).src || '') || [])[1];
   if (htmlVer !== VER) {
     let last = Date.now(); try { last = Number(sessionStorage.getItem('pw_renew')) || 0; sessionStorage.setItem('pw_renew', String(Date.now())); } catch (e) {}
@@ -190,7 +190,7 @@
   }
   function tripItem(t) {
     const now = Date.now(), name = 'TRIP_' + t.id + '_' + t.rev;
-    const body = { v: 1, kind: 'trip', id: t.id, rev: t.rev, start: t.start, end: t.end || '', last: t.last, marks: t.marks, wrong: t.wrong || {} };
+    const body = { v: 1, kind: 'trip', marine: t.marine, id: t.id, rev: t.rev, start: t.start, end: t.end || '', last: t.last, marks: t.marks, wrong: t.wrong || {} };
     return { id: name, cat: '출장', t: now, done: 0, label: t.end ? dayOf(t.start) + '~' + dayOf(t.end) + ' 종료' : siteOn(t, today()),
       files: [{ name: name + '.json', blob: new Blob([JSON.stringify(body)], { type: 'application/json' }), mime: 'application/json', mtime: now }] };
   }
@@ -213,7 +213,7 @@
   function renderTrip() {
     const t = curTrip();
     $('trip-bar').dataset.on = t ? '1' : '0';
-    $('trip-k').textContent = t ? '오늘 현장' : '';
+    $('trip-k').textContent = t ? '오늘 현장' + (t.marine ? ' · 해상 출장' : '') : '';
     $('trip-v').textContent = t ? siteOn(t, today()) : '출장 가는 날 눌러 주세요';
     $('trip-go').textContent = t ? '바꾸기' : '출장 시작';
     renderInst();
@@ -251,7 +251,12 @@
   document.querySelectorAll('[data-back]').forEach(b => { b.onclick = closeScreen; });
   $('trip-go').onclick = () => (curTrip() ? openChange() : openStart());
 
+  // 일반/해상: 출장 전체에 하나. 늘 일반으로 시작한다. 잘못 골랐으면 PC 확인 창에서 바꾼다
+  let sea = false;
+  function setSea(v) { sea = v; $('ts-land').setAttribute('aria-pressed', String(!v)); $('ts-sea').setAttribute('aria-pressed', String(v)); $('ts-sea-tip').hidden = !v; }
+  $('ts-land').onclick = () => setSea(false); $('ts-sea').onclick = () => setSea(true);
   function openStart() {
+    setSea(false);
     $('ts-site').value = ''; $('ts-date').value = today(); $('ts-date').max = today(); $('ts-dtext').textContent = dayText(today()); $('ts-why').textContent = '';
     const box = $('ts-chips'), list = lsGet(LS.sites, []); box.textContent = ''; $('ts-recent').hidden = !list.length;
     list.forEach(s => { const b = document.createElement('button'); b.type = 'button'; b.textContent = s; b.onclick = () => { $('ts-site').value = s; $('ts-why').textContent = ''; }; box.appendChild(b); });
@@ -268,7 +273,7 @@
     const hit = lsGet(LS.past, []).find(x => d < x.end && today() >= x.start);
     if (hit) { $('ts-why').textContent = dayOf(hit.start) + '~' + dayOf(hit.end) + ' 출장과 날짜가 겹칩니다. 시작일을 확인해 주세요.'; return; }
     rememberSite(site);
-    pushTrip({ id: rand() + rand() + rand(), rev: 0, start: d, end: '', last: today(), marks: { [d]: site }, wrong: {}, sent: {} });
+    pushTrip({ id: rand() + rand() + rand(), rev: 0, marine: sea, start: d, end: '', last: today(), marks: { [d]: site }, wrong: {}, sent: {} });
   };
   $('ts-again').onclick = () => {
     const p = lsGet(LS.past, [])[0]; if (!p) return;

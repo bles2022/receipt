@@ -147,6 +147,10 @@
   .steps .pic { flex: none; width: 52px; height: 52px; border-radius: 12px; background: #eef1f6; color: var(--navy); display: grid; place-items: center; font-size: 28px; font-weight: 800; }
   .steps svg { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
+  .kind { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
+  .kind button { min-height: 54px; border: 1.5px solid #c9d0db; border-radius: 12px; background: #fff; color: var(--sub); font-size: 18px; font-weight: 700; }
+  .kind button[aria-pressed="true"] { border: 2px solid var(--navy); background: var(--navy); color: #fff; font-weight: 800; }
+
   /* 출장 시작 / 오늘은 어디인가요 */
   .screen { position: fixed; inset: 0; z-index: 5; background: var(--bg); display: flex; flex-direction: column; overflow-y: auto; }
   .screen .top { background: var(--navy); color: #fff; padding: calc(8px + env(safe-area-inset-top)) 0 8px; flex: none; }
@@ -278,6 +282,8 @@
 <label class="q" for="ts-site">어느 현장인가요?</label>
 <input id="ts-site" class="site" maxlength="20" autocomplete="off" placeholder="예: 군산" enterkeyhint="done">
 <div id="ts-recent" hidden><p class="tip">최근에 간 현장은 눌러서 고릅니다</p><div class="chips" id="ts-chips"></div></div>
+<div class="kind" role="group" aria-label="출장 구분"><button type="button" id="ts-land" aria-pressed="true">일반</button><button type="button" id="ts-sea" aria-pressed="false">해상</button></div>
+<p class="tip" id="ts-sea-tip" hidden>해상은 쓴 금액으로 정산합니다. 식대·숙박 영수증을 모두 보내 주세요.</p>
 <label class="dcard"><span><span class="k">시작일</span><span class="v" id="ts-dtext"></span></span><input id="ts-date" type="date" aria-label="시작일 고치기"></label>
 </div>
 <div class="wrap bot"><button type="button" class="linkbtn" id="ts-again" hidden></button><div class="why" id="ts-why" aria-live="polite"></div><button type="button" class="big" id="ts-ok">출장 시작</button></div>
@@ -298,6 +304,6 @@
 <div id="status" role="status" aria-live="polite" hidden></div>
 
 <script src="config.js"></script>
-<script src="app.js?v=577ce859"></script>
+<script src="app.js?v=21538712"></script>
 </body>
 </html>
